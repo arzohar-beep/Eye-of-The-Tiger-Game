@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>Eye of The Tiger - משחק זיכרון</title>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            background-color: #e3f2fd; 
+            margin: 0;
+            padding: 20px;
+            overflow: hidden;
+            min-height: 100vh;
+        }
+        h1 { color: #0d47a1; margin-bottom: 10px; font-size: 3rem; }
+        
+        .grid { 
+            display: grid; 
+            grid-template-columns: repeat(6, 110px); 
+            gap: 15px; 
+            margin-top: 20px; 
+        }
+
+        .card { width: 110px; height: 140px; cursor: pointer; perspective: 1000px; position: relative; transition: opacity 0.8s ease; }
+        .card-inner { position: relative; width: 100%; height: 100%; text-align: center; transition: transform 0.6s; transform-style: preserve-3d; }
+        .card.flipped .card-inner { transform: rotateY(180deg); }
+        
+        .card-front, .card-back { 
+            position: absolute; width: 100%; height: 100%; 
+            backface-visibility: hidden; display: flex; 
+            align-items: center; justify-content: center; 
+            border-radius: 12px; border: 3px solid #0d47a1;
+            font-weight: bold; font-size: 18px; padding: 10px; box-sizing: border-box; 
+        }
+
+        .card-front { background-color: #1976d2; color: white; }
+        .card-back { background-color: #ffffff; color: #0d47a1; transform: rotateY(180deg); }
+
+        .fade-out { opacity: 0; pointer-events: none; }
+
+        #modal, #win-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); display: flex; justify-content: center;
+            align-items: center; z-index: 10000; color: white; text-align: center;
+        }
+        .modal-content { background: white; color: #0d47a1; padding: 40px; border-radius: 20px; border: 5px solid #1976d2; }
+        button { background: #1976d2; color: white; border: none; padding: 10px 25px; font-size: 18px; border-radius: 5px; cursor: pointer; margin-top: 20px; }
+        
+        /* קנבס זיקוקים */
+        #fireworks { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 5000; }
+    </style>
+</head>
+<body>
+
+    <div id="modal">
+        <div class="modal-content">
+            <h1>Eye of The Tiger</h1>
+            <h2>משחק זיכרון!</h2>
+            <button onclick="startGame()">מתחילים!</button>
+        </div>
+    </div>
+
+    <div id="win-modal" style="display: none;">
+        <div class="modal-content">
+            <h1>כל הכבוד!</h1>
+            <p>מצאתם את כולם!</p>
+            <button onclick="location.reload()">שחק שוב</button>
+        </div>
+    </div>
+
+    <canvas id="fireworks"></canvas>
+
+    <h1>Eye of The Tiger</h1>
+    <div class="grid" id="gameGrid"></div>
+
+    <script>
+        const words = [
+            { en: 'Dreams', he: 'חֲלוֹמוֹת' }, { en: 'Passion', he: 'תְּשׁוּקָה' },
+            { en: 'Challenge', he: 'אֶתְגָּר' }, { en: 'To Survive', he: 'לִשְׂרוֹד' },
+            { en: 'Thrill', he: 'רִיגּוּשׁ' }, { en: 'Distance', he: 'מֶרְחָק' },
+            { en: 'Street', he: 'רְחוֹב' }, { en: 'Chance', he: 'הִזְדַּמְּנוּת' },
+            { en: 'Tiger', he: 'טִיגְרִיס' }
+        ];
+
+        let cardsData = [];
+        words.forEach((pair, index) => {
+            cardsData.push({ text: pair.en, matchId: index });
+            cardsData.push({ text: pair.he, matchId: index });
+        });
+
+        cardsData.sort(() => Math.random() - 0.5);
+
+        const grid = document.getElementById('gameGrid');
+        let flippedCards = [];
+        let matchedCount = 0;
+        const canvas = document.getElementById('fireworks');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        let fireworksInterval;
+
+        function startGame() { 
+            document.getElementById('modal').style.display = 'none'; 
+            resizeCanvas();
+            animate();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        function createBoard() {
+            cardsData.forEach((data, index) => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                card.dataset.matchId = data.matchId;
+                card.innerHTML = `
+                    <div class="card-inner">
+                        <div class="card-front">${index + 1}</div>
+                        <div class="card-back">${data.text}</div>
+                    </div>
+                `;
+                card.addEventListener('click', flipCard);
+                grid.appendChild(card);
+            });
+        }
+
+        function flipCard() {
+            if (flippedCards.length === 2 || this.classList.contains('flipped') || this.classList.contains('fade-out')) return;
+            this.classList.add('flipped');
+            flippedCards.push(this);
+            if (flippedCards.length === 2) checkMatch();
+        }
+
+        function checkMatch() {
+            const [card1, card2] = flippedCards;
+            if (card1.dataset.matchId === card2.dataset.matchId) {
+                // מצאו זוג - הפעלת זיקוקים בצדדים
+                startSideFireworks();
+                
+                setTimeout(() => {
+                    stopSideFireworks();
+                    card1.classList.add('fade-out');
+                    card2.classList.add('fade-out');
+                    matchedCount += 2;
+                    flippedCards = [];
+                    if (matchedCount === cardsData.length) setTimeout(celebrateEnd, 500);
+                }, 3000);
+            } else {
+                setTimeout(() => {
+                    card1.classList.remove('flipped');
+                    card2.classList.remove('flipped');
+                    flippedCards = [];
+                }, 2000);
+            }
+        }
+
+        function createFirework(side) {
+            const x = side === 'left' ? Math.random() * 200 : canvas.width - (Math.random() * 200);
+            const y = Math.random() * canvas.height;
+            const color = `hsl(${Math.random() * 360}, 100%, 50%)`;
+            for(let i=0; i<20; i++) {
+                particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    alpha: 1,
+                    color: color
+                });
+            }
+        }
+
+        function startSideFireworks() {
+            fireworksInterval = setInterval(() => {
+                createFirework('left');
+                createFirework('right');
+            }, 300);
+        }
+
+        function stopSideFireworks() {
+            clearInterval(fireworksInterval);
+        }
+
+        function celebrateEnd() {
+            document.getElementById('win-modal').style.display = 'flex';
+            setInterval(() => {
+                const x = Math.random() * canvas.width;
+                const y = Math.random() * canvas.height;
+                const color = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                for(let i=0; i<30; i++) {
+                    particles.push({ x: x, y: y, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10, alpha: 1, color: color });
+                }
+            }, 200);
+        }
+
+        function animate() {
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.alpha -= 0.015;
+                ctx.globalAlpha = Math.max(0, p.alpha);
+                ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI*2); ctx.fill();
+                if(p.alpha <= 0) particles.splice(i, 1);
+            });
+            requestAnimationFrame(animate);
+        }
+
+        createBoard();
+    </script>
+</body>
+</html>
